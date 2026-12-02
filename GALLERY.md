@@ -21,6 +21,9 @@ trash deletion includes every listed gallery file.
 
 Subscriptions and playlist browsing remain yt-dlp-only in this first version.
 These options are deliberately for direct downloads, not subscription settings.
+When both engines fail, history preserves the first engine's safe failure reason
+alongside the fallback error. Rust diagnostics are drained into a bounded memory
+buffer; only allowlisted constant reason labels are exposed, never raw stderr.
 
 ## Cookies
 
@@ -43,7 +46,7 @@ Rust requests use a worker-local HTTP CONNECT proxy. Its upstream socket
 connections pass through MeTube's existing connection guard, including redirects
 and extracted media destinations. Rust does not load default configs or run
 user-configured postprocessors. Gallery output is staged and path-checked before
-being published. Extractor stderr is not exposed because it can contain secrets.
+being published. Raw extractor stderr is not exposed because it can contain secrets.
 External yt-dlp proxy settings are not forwarded to Rust in this version.
 
 The image builds a pinned gallery-dl-rs revision from source. Platform recognition

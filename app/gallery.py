@@ -4,6 +4,7 @@ import hashlib
 import os
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -25,6 +26,25 @@ PLATFORMS = {
 }
 IMAGE_EXTENSIONS = ('jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'heic', 'heif', 'bmp', 'tiff')
 VIDEO_EXTENSIONS = ('mp4', 'webm', 'mov', 'mkv', 'm4v', 'avi', 'ts')
+
+
+def safe_extractor_reason(stderr):
+    """Return only known diagnostic labels, never arbitrary extractor text.
+
+    Substring matches select a constant; URLs, cookies and unexpected output
+    cannot become part of a client-facing error.
+    """
+    text = stderr.lower()
+    for fragment, label in (
+        ('threads post not found or not public', 'Threads post not found or not public'),
+        ('unsupported url', 'Unsupported URL'),
+        ('http 429', 'Rate limited (HTTP 429)'),
+        ('http 403', 'Access denied (HTTP 403)'),
+        ('http 401', 'Authentication required (HTTP 401)'),
+    ):
+        if fragment in text:
+            return label
+    return 'Extraction or download failed; check URL, cookies and site support'
 
 
 def platform_for_url(url):
@@ -113,31 +133,41 @@ def download_gallery(download, put_status):
                 put_status({'status': 'downloading', 'gallery_file': destination,
                             'msg': f'{len(published)} files downloaded'})
 
-        # Discard stderr: extractor diagnostics can contain signed URLs or
-        # authentication details. A bounded error is shown without raw output.
-        with open(os.devnull, 'wb') as errors:
-            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                       stderr=errors, env={**os.environ, 'NO_PROXY': '', 'no_proxy': ''})
-            try:
-                while True:
-                    try:
-                        code = process.wait(timeout=0.5)
-                        break
-                    except subprocess.TimeoutExpired:
-                        pass
-                    # Native CLI renames partial files only once complete.
-                    publish()
+        # Drain stderr continuously to avoid pipe deadlocks and unbounded logs.
+        # Keep only a short tail in memory; publish allowlisted labels only.
+        diagnostics = bytearray()
+        def capture_errors(pipe):
+            with pipe:
+                while chunk := pipe.read(4096):
+                    diagnostics.extend(chunk)
+                    del diagnostics[:-16384]
+
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.PIPE, env={**os.environ, 'NO_PROXY': '', 'no_proxy': ''})
+        reader = threading.Thread(target=capture_errors, args=(process.stderr,), daemon=True)
+        reader.start()
+        try:
+            while True:
+                try:
+                    code = process.wait(timeout=0.5)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                # Native CLI renames partial files only once complete.
                 publish()
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=3)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait()
+            publish()
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            reader.join(timeout=3)
         if code:
-            raise RuntimeError(f'gallery-dl-rs failed (exit {code}); check URL, saved platform cookies and site support. '
+            reason = safe_extractor_reason(diagnostics.decode('utf-8', errors='replace'))
+            raise RuntimeError(f'gallery-dl-rs: {reason} (exit {code}). '
                                f'{len(published)} completed files retained.')
         if not published:
             raise RuntimeError('gallery-dl-rs returned no matching media')

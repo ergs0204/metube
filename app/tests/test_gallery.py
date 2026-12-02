@@ -3,6 +3,7 @@
 from download_options import DownloadOptions
 from gallery import cookie_options, engine_for_url, platform_for_url
 import socket
+import io
 from unittest.mock import patch, MagicMock
 import pytest
 from gallery_proxy import _Handler
@@ -81,7 +82,7 @@ def test_adapter_publishes_multiple_files_and_ignores_partials(tmp_path):
         assert command[command.index('--cookies') + 1] == '/saved.txt'
         assert command[-2:] == ['--', info.url]
         assert '--native-config-ignore' in command
-        return MagicMock(wait=MagicMock(return_value=0), poll=MagicMock(return_value=0))
+        return MagicMock(wait=MagicMock(return_value=0), poll=MagicMock(return_value=0), stderr=io.BytesIO())
 
     with patch('gallery.guarded_proxy', return_value=nullcontext('http://127.0.0.1:1')), patch('gallery.subprocess.Popen', side_effect=launch):
         assert download_gallery(download, events.append) == 2
@@ -95,7 +96,7 @@ def test_adapter_rejects_empty_success(tmp_path):
                            media_type='all', playlist_item_limit=0)
     download = SimpleNamespace(download_dir=str(tmp_path), state_dir=str(tmp_path / '.state'),
                                allow_private=False, info=info, ytdl_opts={})
-    process = MagicMock(wait=MagicMock(return_value=0), poll=MagicMock(return_value=0))
+    process = MagicMock(wait=MagicMock(return_value=0), poll=MagicMock(return_value=0), stderr=io.BytesIO())
     with patch('gallery.guarded_proxy', return_value=nullcontext('http://127.0.0.1:1')), patch('gallery.subprocess.Popen', return_value=process):
         with pytest.raises(RuntimeError, match='no matching media'):
             download_gallery(download, lambda event: None)
@@ -106,6 +107,26 @@ def test_cookie_platform_rejects_path_traversal():
     from aiohttp import web
     with pytest.raises(web.HTTPBadRequest):
         main._cookie_request_path(SimpleNamespace(query={'platform': '../../credentials'}))
+
+
+def test_extractor_reason_never_echoes_credentials_or_urls():
+    from gallery import safe_extractor_reason
+    text = 'Threads post not found or not public https://secret.example/?token=SECRET Cookie: SECRET'
+    assert safe_extractor_reason(text) == 'Threads post not found or not public'
+    assert 'SECRET' not in safe_extractor_reason('Unknown failure: token=SECRET')
+
+
+def test_gallery_failure_preserves_safe_reason(tmp_path):
+    info = SimpleNamespace(url='https://example.com/missing', custom_name_prefix='',
+                           media_type='all', playlist_item_limit=0)
+    download = SimpleNamespace(download_dir=str(tmp_path), state_dir=str(tmp_path / '.state'),
+                               allow_private=False, info=info, ytdl_opts={})
+    process = MagicMock(wait=MagicMock(return_value=4), poll=MagicMock(return_value=4),
+                        stderr=io.BytesIO(b'Threads post not found or not public token=SECRET'))
+    with patch('gallery.guarded_proxy', return_value=nullcontext('http://127.0.0.1:1')), patch('gallery.subprocess.Popen', return_value=process):
+        with pytest.raises(RuntimeError, match='Threads post not found or not public') as error:
+            download_gallery(download, lambda event: None)
+    assert 'SECRET' not in str(error.value)
 
 
 @pytest.mark.parametrize('fields', [

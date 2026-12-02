@@ -1053,6 +1053,13 @@ class Download:
         # Bound outside the try so the except branch can read what was captured
         # before the error was raised.
         ytdl_logger = _DownloadYtdlLogger()
+        first_engine_error = None
+
+        def report_error(message):
+            if first_engine_error:
+                message = f'{first_engine_error}\nFallback yt-dlp: {message}'
+            self.status_queue.put({'status': 'error', 'msg': message})
+
         try:
             from gallery import download_gallery, engine_for_url
             selected = engine_for_url(self.info.url, DownloadOptions.from_info(self.info))
@@ -1062,14 +1069,15 @@ class Download:
                     download_gallery(self, self.status_queue.put)
                     self.status_queue.put({'status': 'finished', 'active_engine': selected})
                     return
-                except Exception:
+                except Exception as gallery_error:
                     # Only auto selection may change engines, and never after
                     # output exists or when doing so would lose image intent.
                     if (self.info.engine != 'auto' or self.info.media_type == 'images'
                             or self.info.download_type != 'video' or self._gallery_has_output()):
                         raise
+                    first_engine_error = str(gallery_error)
                     self.status_queue.put({'status': 'preparing', 'active_engine': 'yt-dlp',
-                                           'msg': 'Gallery extraction failed; trying yt-dlp'})
+                                           'msg': f'{first_engine_error}\nTrying yt-dlp fallback'})
             else:
                 self.status_queue.put({'status': 'preparing', 'active_engine': 'yt-dlp'})
             debug_logging = logging.getLogger().isEnabledFor(logging.DEBUG)
@@ -1155,14 +1163,14 @@ class Download:
                 self.status_queue.put({'status': 'finished'})
             else:
                 msg = '\n'.join(ytdl_logger.warnings) or f'yt-dlp failed with exit code {ret}'
-                self.status_queue.put({'status': 'error', 'msg': msg})
+                report_error(msg)
             log.info(f"Finished download for: {self.info.title}")
         except yt_dlp.utils.YoutubeDLError as exc:
             log.error(f"Download error for {self.info.title}: {str(exc)}")
-            self.status_queue.put({'status': 'error', 'msg': ytdl_logger.failure_message(str(exc))})
+            report_error(ytdl_logger.failure_message(str(exc)))
         except Exception as exc:
             log.exception(f"yt-dlp crashed downloading {self.info.title}")
-            self.status_queue.put({'status': 'error', 'msg': str(exc) if selected == 'gallery-dl-rs' else unexpected_ytdl_error(exc)})
+            report_error(str(exc) if selected == 'gallery-dl-rs' else unexpected_ytdl_error(exc))
         except KeyboardInterrupt:
             # cancel()'s SIGINT: the download is being removed, so there is no
             # status to report; just exit without a traceback.
