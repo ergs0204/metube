@@ -1,0 +1,121 @@
+"""Fork-specific engine routing and cookie policy regression coverage."""
+
+from download_options import DownloadOptions
+from gallery import cookie_options, engine_for_url, platform_for_url
+import socket
+from unittest.mock import patch, MagicMock
+import pytest
+from gallery_proxy import _Handler
+from gallery import download_gallery
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
+
+
+def test_platform_matches_domain_boundary():
+    assert platform_for_url('https://www.x.com/u/status/1') == 'x'
+    assert platform_for_url('https://x.com.evil.example/1') is None
+    assert platform_for_url('https://notx.com/1') is None
+
+
+def test_auto_routes_galleries_but_keeps_audio_on_ytdlp():
+    assert engine_for_url('https://threads.com/@u/post/1', DownloadOptions()) == 'gallery-dl-rs'
+    assert engine_for_url('https://youtube.com/watch?v=1', DownloadOptions()) == 'yt-dlp'
+    assert engine_for_url('https://x.com/u/status/1', DownloadOptions(download_type='audio')) == 'yt-dlp'
+    assert engine_for_url('https://example.com/gallery', DownloadOptions(media_type='images')) == 'gallery-dl-rs'
+
+
+def test_explicit_engine_is_not_overridden():
+    assert engine_for_url('https://x.com/u/status/1', DownloadOptions(engine='yt-dlp')) == 'yt-dlp'
+
+
+def test_platform_cookies_override_shared_without_changing_original(tmp_path):
+    saved = tmp_path / 'cookies-x.txt'
+    saved.write_text('# Netscape HTTP Cookie File\n')
+    original = {'cookiefile': '/shared.txt'}
+    result = cookie_options('https://x.com/u/status/1', DownloadOptions(), str(tmp_path), original)
+    assert result['cookiefile'] == str(saved)
+    assert original['cookiefile'] == '/shared.txt'
+
+
+def test_disable_cookies_overrides_global_configuration(tmp_path):
+    result = cookie_options('https://x.com/u/status/1', DownloadOptions(use_cookies=False),
+                            str(tmp_path), {'cookiefile': '/shared', 'cookiesfrombrowser': ('firefox',)})
+    assert result['cookiefile'] is None
+    assert result['cookiesfrombrowser'] is None
+
+
+@pytest.mark.parametrize('address', ['127.0.0.1', '10.0.0.1', '169.254.169.254', '100.64.0.1', '::1'])
+def test_rust_proxy_blocks_internal_destinations(address):
+    handler = _Handler.__new__(_Handler)
+    handler.server = MagicMock(allow_private=False)
+    response = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', (address, 443))]
+    with patch('gallery_proxy._real_getaddrinfo', return_value=response), patch('gallery_proxy.socket.socket') as create:
+        with pytest.raises(OSError):
+            handler._connect('cdn.example', 443)
+        create.assert_not_called()
+
+
+def test_rust_proxy_connects_to_validated_address_without_second_resolution():
+    handler = _Handler.__new__(_Handler)
+    handler.server = MagicMock(allow_private=False)
+    response = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]
+    with patch('gallery_proxy._real_getaddrinfo', return_value=response) as resolve, patch('gallery_proxy.socket.socket') as create:
+        handler._connect('cdn.example', 443)
+        resolve.assert_called_once()
+        create.return_value.connect.assert_called_once_with(('8.8.8.8', 443))
+
+
+def test_adapter_publishes_multiple_files_and_ignores_partials(tmp_path):
+    info = SimpleNamespace(url='https://example.com/post/1', custom_name_prefix='',
+                           media_type='images', playlist_item_limit=0)
+    download = SimpleNamespace(download_dir=str(tmp_path), state_dir=str(tmp_path / '.state'),
+                               allow_private=False, info=info, ytdl_opts={'cookiefile': '/saved.txt'})
+    events = []
+
+    def launch(command, **kwargs):
+        staging = Path(command[command.index('--directory') + 1])
+        (staging / 'one.jpg').write_bytes(b'first')
+        (staging / 'two.png').write_bytes(b'second')
+        (staging / '.tmp-unfinished').write_bytes(b'partial')
+        assert command[command.index('--cookies') + 1] == '/saved.txt'
+        assert command[-2:] == ['--', info.url]
+        assert '--native-config-ignore' in command
+        return MagicMock(wait=MagicMock(return_value=0), poll=MagicMock(return_value=0))
+
+    with patch('gallery.guarded_proxy', return_value=nullcontext('http://127.0.0.1:1')), patch('gallery.subprocess.Popen', side_effect=launch):
+        assert download_gallery(download, events.append) == 2
+    assert len(events) == 2
+    assert all(Path(event['gallery_file']).is_file() for event in events)
+    assert not list(tmp_path.rglob('.tmp-unfinished'))
+
+
+def test_adapter_rejects_empty_success(tmp_path):
+    info = SimpleNamespace(url='https://example.com/empty', custom_name_prefix='',
+                           media_type='all', playlist_item_limit=0)
+    download = SimpleNamespace(download_dir=str(tmp_path), state_dir=str(tmp_path / '.state'),
+                               allow_private=False, info=info, ytdl_opts={})
+    process = MagicMock(wait=MagicMock(return_value=0), poll=MagicMock(return_value=0))
+    with patch('gallery.guarded_proxy', return_value=nullcontext('http://127.0.0.1:1')), patch('gallery.subprocess.Popen', return_value=process):
+        with pytest.raises(RuntimeError, match='no matching media'):
+            download_gallery(download, lambda event: None)
+
+
+def test_cookie_platform_rejects_path_traversal():
+    import main
+    from aiohttp import web
+    with pytest.raises(web.HTTPBadRequest):
+        main._cookie_request_path(SimpleNamespace(query={'platform': '../../credentials'}))
+
+
+@pytest.mark.parametrize('fields', [
+    {'engine': 'shell'}, {'media_type': 'documents'},
+    {'engine': 'yt-dlp', 'media_type': 'images'},
+    {'engine': 'gallery-dl-rs', 'download_type': 'audio'},
+])
+def test_invalid_engine_options_rejected(fields):
+    import main
+    from aiohttp import web
+    with pytest.raises(web.HTTPBadRequest):
+        main.parse_download_options({'url': 'https://example.com', 'download_type': 'video',
+                                     'quality': 'best', 'format': 'any', **fields})

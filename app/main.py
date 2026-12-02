@@ -970,6 +970,15 @@ def parse_download_options(post: dict) -> tuple[str, DownloadOptions]:
     """Validate an add/subscribe body into its URL and options; raise
     HTTPBadRequest on invalid input."""
     post = _migrate_legacy_request(dict(post))
+    engine = post.get('engine', 'auto')
+    media_type = post.get('media_type', 'all')
+    if engine not in [o['id'] for o in format_catalog.CATALOG['engine']['options']]:
+        raise web.HTTPBadRequest(reason='Invalid download engine')
+    if media_type not in [o['id'] for o in format_catalog.CATALOG['media_type']['options']]:
+        raise web.HTTPBadRequest(reason='Invalid media type')
+    if engine == 'yt-dlp' and media_type == 'images':
+        raise web.HTTPBadRequest(reason='Image downloads require gallery-dl-rs or Automatic')
+    use_cookies = _bool_field(post, 'use_cookies', True)
     url = post.get('url')
     download_type = post.get('download_type')
     codec = post.get('codec')
@@ -996,6 +1005,10 @@ def parse_download_options(post: dict) -> tuple[str, DownloadOptions]:
     if subtitle_mode is None:
         subtitle_mode = format_catalog.choice_default('captions', 'subtitle_mode')
     download_type = str(download_type).strip().lower()
+    if engine == 'gallery-dl-rs' and download_type != 'video':
+        raise web.HTTPBadRequest(reason='Gallery engine supports original media only; use yt-dlp for audio, captions and thumbnails')
+    if media_type == 'images' and download_type != 'video':
+        raise web.HTTPBadRequest(reason='Images cannot be combined with audio, captions or thumbnail mode')
     codec = str(codec or format_catalog.choice_default('video', 'codec')).strip().lower()
     format = str(format or '').strip().lower()
     quality = str(quality).strip().lower()
@@ -1056,6 +1069,9 @@ def parse_download_options(post: dict) -> tuple[str, DownloadOptions]:
             raise web.HTTPBadRequest(reason='clip_end must be greater than clip_start')
 
     return url, DownloadOptions(
+        engine=engine,
+        media_type=media_type,
+        use_cookies=use_cookies,
         download_type=download_type,
         codec=codec,
         format=format,
@@ -1156,6 +1172,8 @@ async def retry(request):
 async def subscribe(request):
     post = await _read_json_request(request)
     url, options = parse_download_options(post)
+    if options.engine == 'gallery-dl-rs' or options.media_type != 'all' or not options.use_cookies:
+        raise web.HTTPBadRequest(reason='Gallery and cookie-selection options are direct-download only; subscriptions use yt-dlp defaults')
     cic = post.get('check_interval_minutes')
     if cic is None:
         cic = config.SUBSCRIPTION_DEFAULT_CHECK_INTERVAL
@@ -1292,6 +1310,16 @@ async def start(request):
 COOKIES_PATH = os.path.join(config.STATE_DIR, 'cookies.txt')
 
 
+def _cookie_request_path(request):
+    from gallery import PLATFORMS
+    platform = request.query.get('platform', 'shared')
+    if platform == 'shared':
+        return COOKIES_PATH
+    if platform not in PLATFORMS:
+        raise web.HTTPBadRequest(reason='Unknown cookie platform')
+    return os.path.join(config.STATE_DIR, f'cookies-{platform}.txt')
+
+
 def warn_if_cookiefile_shadowed():
     """Warn before an uploaded cookies file displaces an operator-configured one.
 
@@ -1317,6 +1345,7 @@ def warn_if_cookiefile_shadowed():
 
 @routes.post(config.URL_PREFIX + 'upload-cookies')
 async def upload_cookies(request):
+    cookie_path = _cookie_request_path(request)
     reader = await request.multipart()
     field = await reader.next()
     if field is None or field.name != 'cookies':
@@ -1334,7 +1363,9 @@ async def upload_cookies(request):
             return web.Response(status=400, text=serializer.encode({'status': 'error', 'msg': 'Cookie file too large (max 1MB)'}))
         content.extend(chunk)
 
-    tmp_cookie_path = f"{COOKIES_PATH}.tmp"
+    import tempfile
+    fd, tmp_cookie_path = tempfile.mkstemp(prefix='cookies-upload-', dir=config.STATE_DIR)
+    os.close(fd)
     with open(tmp_cookie_path, 'wb') as f:
         f.write(content)
     # Cookies are sensitive auth material; restrict to owner read/write only
@@ -1343,14 +1374,20 @@ async def upload_cookies(request):
         os.chmod(tmp_cookie_path, 0o600)
     except OSError as exc:
         log.warning(f'Could not restrict permissions on cookies file: {exc}')
-    os.replace(tmp_cookie_path, COOKIES_PATH)
-    warn_if_cookiefile_shadowed()
-    config.set_runtime_override('cookiefile', COOKIES_PATH)
+    os.replace(tmp_cookie_path, cookie_path)
+    if cookie_path == COOKIES_PATH:
+        warn_if_cookiefile_shadowed()
+        config.set_runtime_override('cookiefile', COOKIES_PATH)
     log.info(f'Cookies file uploaded ({size} bytes)')
     return web.Response(text=serializer.encode({'status': 'ok', 'msg': f'Cookies uploaded ({size} bytes)'}))
 
 @routes.post(config.URL_PREFIX + 'delete-cookies')
 async def delete_cookies(request):
+    cookie_path = _cookie_request_path(request)
+    if cookie_path != COOKIES_PATH:
+        if os.path.exists(cookie_path):
+            os.remove(cookie_path)
+        return web.Response(text=serializer.encode({'status': 'ok'}))
     has_uploaded_cookies = os.path.exists(COOKIES_PATH)
     configured_cookiefile = config.YTDL_OPTIONS.get('cookiefile')
     has_manual_cookiefile = isinstance(configured_cookiefile, str) and configured_cookiefile and configured_cookiefile != COOKIES_PATH
@@ -1378,6 +1415,9 @@ async def delete_cookies(request):
 
 @routes.get(config.URL_PREFIX + 'cookie-status')
 async def cookie_status(request):
+    cookie_path = _cookie_request_path(request)
+    if cookie_path != COOKIES_PATH:
+        return web.Response(text=serializer.encode({'status': 'ok', 'has_cookies': os.path.isfile(cookie_path)}))
     configured_cookiefile = config.YTDL_OPTIONS.get('cookiefile')
     has_configured_cookies = isinstance(configured_cookiefile, str) and os.path.exists(configured_cookiefile)
     has_uploaded_cookies = os.path.exists(COOKIES_PATH)

@@ -94,6 +94,22 @@ describe('DownloadsService', () => {
     req.flush({ status: 'ok' });
   });
 
+  it('add() sends gallery engine and cookie preferences', () => {
+    service.add({ ...basePayload(), engine: 'gallery-dl-rs', mediaType: 'images', useCookies: false }).subscribe();
+    const req = httpMock.expectOne('add');
+    expect(req.request.body).toEqual(expect.objectContaining({
+      engine: 'gallery-dl-rs', media_type: 'images', use_cookies: false,
+    }));
+    req.flush({ status: 'ok' });
+  });
+
+  it('cookie upload selects a platform without including file contents in the URL', () => {
+    service.uploadCookies(new File(['# Netscape HTTP Cookie File'], 'cookies.txt'), 'threads').subscribe();
+    const req = httpMock.expectOne('upload-cookies?platform=threads');
+    expect(req.request.body instanceof FormData).toBe(true);
+    req.flush({ status: 'ok' });
+  });
+
   it('add() sends clip_start and clip_end when set', () => {
     service
       .add({

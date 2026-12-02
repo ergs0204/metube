@@ -22,7 +22,14 @@ RUN corepack enable && corepack prepare pnpm --activate
 RUN CI=true pnpm install && pnpm run build
 
 
+FROM rust:1-slim AS gallery-builder
+ARG GALLERY_REV=e6f00b9590ef57a1b7ecfb3133dc622ce237c6b8
+RUN apt-get update && apt-get install -y --no-install-recommends git pkg-config libssl-dev ca-certificates
+RUN git clone https://github.com/aagedal/gallery-dl-rs.git /gallery && \
+    cd /gallery && git checkout "$GALLERY_REV" && cargo build --release --locked
+
 FROM python:3.14-slim
+COPY --from=gallery-builder /gallery/target/release/gallery-dl-rs /usr/local/bin/gallery-dl-rs
 
 WORKDIR /app
 
