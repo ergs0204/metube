@@ -36,6 +36,10 @@ def safe_extractor_reason(stderr):
     """
     text = stderr.lower()
     for fragment, label in (
+        ('invalid netscape cookie', 'Cookie file rejected by extractor; check Netscape format'),
+        ('threads authentication required', 'Threads authentication required; refresh platform cookies'),
+        ('threads returned a web page', 'Threads returned a web page instead of post data'),
+        ('threads rejected its post query', 'Threads rejected the post query'),
         ('threads post not found or not public', 'Threads post not found or not public'),
         ('unsupported url', 'Unsupported URL'),
         ('http 429', 'Rate limited (HTTP 429)'),

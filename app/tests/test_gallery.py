@@ -11,6 +11,7 @@ from gallery import download_gallery
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+import ytdl  # Load dependencies before subprocess is mocked by adapter tests.
 
 
 def test_platform_matches_domain_boundary():
@@ -114,6 +115,12 @@ def test_extractor_reason_never_echoes_credentials_or_urls():
     text = 'Threads post not found or not public https://secret.example/?token=SECRET Cookie: SECRET'
     assert safe_extractor_reason(text) == 'Threads post not found or not public'
     assert 'SECRET' not in safe_extractor_reason('Unknown failure: token=SECRET')
+
+
+def test_cookie_parser_failure_has_safe_diagnostic():
+    from gallery import safe_extractor_reason
+    assert safe_extractor_reason('invalid Netscape cookie on line 11 SECRET') == (
+        'Cookie file rejected by extractor; check Netscape format')
 
 
 def test_gallery_failure_preserves_safe_reason(tmp_path):

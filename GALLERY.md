@@ -21,6 +21,11 @@ trash deletion includes every listed gallery file.
 
 Subscriptions and playlist browsing remain yt-dlp-only in this first version.
 These options are deliberately for direct downloads, not subscription settings.
+The pinned Rust build includes `patches/threads-auth.patch`: authenticated Threads
+posts and reply videos use the media-info endpoint instead of the logged-out
+GraphQL query. The returned shortcode must match the requested post. Quoted
+browser-cookie escapes are preserved without permitting header controls or cookie
+separators. Uploaded cookie files are not rewritten.
 When both engines fail, history preserves the first engine's safe failure reason
 alongside the fallback error. Rust diagnostics are drained into a bounded memory
 buffer; only allowlisted constant reason labels are exposed, never raw stderr.
