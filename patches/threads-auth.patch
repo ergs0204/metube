@@ -47,7 +47,7 @@ index 30f274a..4c8c5be 100644
  mod ytdl_tests {
      use super::YtdlCookies;
 diff --git a/src/sites/social/shortlink.rs b/src/sites/social/shortlink.rs
-index 912e6a9..7e5c670 100644
+index 912e6a9..d55dda1 100644
 --- a/src/sites/social/shortlink.rs
 +++ b/src/sites/social/shortlink.rs
 @@ -36,6 +36,8 @@ pub(super) static COOKIE_DOMAINS: &[&str] = &[
@@ -78,7 +78,24 @@ index 912e6a9..7e5c670 100644
      let (_, domain) = HOSTS.iter().find(|(short, _)| *short == host)?;
      (!path.is_empty() && path.len() <= 200).then_some(*domain)
  }
-@@ -155,4 +169,56 @@ mod tests {
+@@ -54,8 +68,15 @@ fn extract(http: &Http, url: Url) -> Events<'_> {
+     };
+     crate::sites::once(async move {
+         let request = http.api(url.as_str())?;
++        // Threads serves an app shell to the desktop Chrome profile rather
++        // than a Location header. A generic agent resolves the share token.
++        let headers = if domain == "threads.com" {
++            vec![("User-Agent", "Mozilla/5.0")]
++        } else {
++            http.browser_headers(&[])
++        };
+         let target = http
+-            .location(&request, &http.browser_headers(&[]))
++            .location(&request, &headers)
+             .await?
+             .map(canonical)
+             .filter(|target| {
+@@ -155,4 +176,57 @@ mod tests {
          let requests = server.join().unwrap();
          assert!(requests[0].starts_with("GET /a/AbC "));
      }
@@ -110,6 +127,7 @@ index 912e6a9..7e5c670 100644
 +        );
 +        let requests = server.join().unwrap();
 +        assert!(requests[0].starts_with("GET /share/BAjPOSJ5kU "));
++        assert!(requests[0].to_ascii_lowercase().contains("user-agent: mozilla/5.0\r\n"));
 +    }
 +
 +    #[test]
