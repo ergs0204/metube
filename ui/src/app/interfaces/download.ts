@@ -11,6 +11,11 @@ export interface Download {
   custom_name_prefix: string;
   playlist_item_limit: number;
   split_by_chapters?: boolean;
+  engine?: string;
+  active_engine?: string;
+  media_type?: string;
+  use_cookies?: boolean;
+  gallery_files?: { filename: string, size: number }[];
   sponsorblock?: boolean;
   audio_tags?: string;
   chapter_template?: string;

@@ -13,6 +13,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 export const ADD_REQUEST_CONCURRENCY = 4;
 
 export interface AddDownloadPayload {
+  engine?: string;
+  mediaType?: string;
+  useCookies?: boolean;
   url: string;
   downloadType: string;
   codec: string;
@@ -192,6 +195,9 @@ export class DownloadsService {
       ytdl_options_presets: payload.ytdlOptionsPresets,
       ytdl_options_overrides: payload.ytdlOptionsOverrides,
     };
+    if (payload.engine !== undefined) body['engine'] = payload.engine;
+    if (payload.mediaType !== undefined) body['media_type'] = payload.mediaType;
+    if (payload.useCookies !== undefined) body['use_cookies'] = payload.useCookies;
     const cs = payload.clipStart?.trim();
     const ce = payload.clipEnd?.trim();
     if (cs) body['clip_start'] = cs;
@@ -275,22 +281,22 @@ export class DownloadsService {
     );
   }
 
-  uploadCookies(file: File) {
+  uploadCookies(file: File, platform = 'shared') {
     const formData = new FormData();
     formData.append('cookies', file);
-    return this.http.post<{ status: string; msg?: string }>('upload-cookies', formData).pipe(
+    return this.http.post<{ status: string; msg?: string }>(`upload-cookies?platform=${encodeURIComponent(platform)}`, formData).pipe(
       catchError(this.handleHTTPError)
     );
   }
 
-  deleteCookies() {
-    return this.http.post<{ status: string; msg?: string }>('delete-cookies', {}).pipe(
+  deleteCookies(platform = 'shared') {
+    return this.http.post<{ status: string; msg?: string }>(`delete-cookies?platform=${encodeURIComponent(platform)}`, {}).pipe(
       catchError(this.handleHTTPError)
     );
   }
 
-  getCookieStatus() {
-    return this.http.get<{ status: string; has_cookies: boolean }>('cookie-status').pipe(
+  getCookieStatus(platform = 'shared') {
+    return this.http.get<{ status: string; has_cookies: boolean }>(`cookie-status?platform=${encodeURIComponent(platform)}`).pipe(
       catchError(this.handleHTTPError)
     );
   }

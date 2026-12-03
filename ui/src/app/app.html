@@ -87,6 +87,31 @@
   <form #f="ngForm">
     <div class="container add-url-box">
       <!-- Main URL Input with Download Button -->
+      <div class="row mb-3 g-3">
+        <div class="col-md-4">
+          <label for="download-engine" class="form-label">Download engine</label>
+          <select id="download-engine" name="engine" class="form-select" [(ngModel)]="engine" (ngModelChange)="engineSettingsChanged()">
+            @for (option of engineChoices; track option.id) {
+              <option [value]="option.id">{{ option.text }}</option>
+            }
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label for="media-type" class="form-label">Media type (gallery engine)</label>
+          <select id="media-type" name="mediaType" class="form-select" [(ngModel)]="mediaType" (ngModelChange)="engineSettingsChanged()">
+            @for (option of mediaChoices; track option.id) {
+              <option [value]="option.id">{{ option.text }}</option>
+            }
+          </select>
+        </div>
+        <div class="col-md-4 d-flex align-items-end">
+          <label class="form-check-label mb-2">
+            <input type="checkbox" name="useCookies" class="form-check-input me-2" [(ngModel)]="useCookies" (ngModelChange)="engineSettingsChanged()">
+            Use saved platform cookies
+          </label>
+        </div>
+        <small class="text-body-secondary">Gallery downloads use original media, not the yt-dlp quality, conversion or clipping options. Automatic fallback stops after any gallery file is saved.</small>
+      </div>
       <div class="row mb-4">
         <div class="col">
           <ng-template #urlBarActions>
@@ -535,6 +560,11 @@
               <div class="row g-3">
                 <div class="col-md-4">
                   <div class="action-group-label help-title" ngbPopover="Upload a cookies.txt file from your browser to authenticate restricted or private downloads." triggers="click" autoClose="outside" container="body">Cookies</div>
+                  <select aria-label="Cookie platform" name="cookiePlatform" class="form-select mb-2" [(ngModel)]="cookiePlatform" (ngModelChange)="cookiePlatformChanged()">
+                    @for (platform of cookiePlatforms; track platform) {
+                      <option [value]="platform">{{ platform }}</option>
+                    }
+                  </select>
                   <input type="file" id="cookie-upload" class="d-none" accept=".txt"
                     (change)="onCookieFileSelect($event)"
                     [disabled]="cookieUploadInProgress || addInProgress">

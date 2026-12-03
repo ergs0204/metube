@@ -5,6 +5,7 @@ import collections
 import collections.abc
 import copy
 from collections import OrderedDict
+import hashlib
 import time
 import asyncio
 import multiprocessing
@@ -585,6 +586,11 @@ class DownloadQueueNotifier:
 # written before the field existed, and the progress fields a compact record
 # leaves out. Adding a field to DownloadInfo means adding its default here.
 _DOWNLOAD_INFO_DEFAULTS: dict[str, Any] = {
+    "engine": "auto",
+    "media_type": "all",
+    "use_cookies": True,
+    "gallery_files": [],
+    "active_engine": None,
     "codec": "auto",
     "folder": "",
     "custom_name_prefix": "",
@@ -642,7 +648,15 @@ class DownloadInfo:
         sponsorblock=False,
         audio_tags='with_cover',
         video_password=None,
+        engine='auto',
+        media_type='all',
+        use_cookies=True,
     ):
+        self.engine = engine
+        self.media_type = media_type
+        self.use_cookies = use_cookies
+        self.gallery_files = []
+        self.active_engine = None
         self.id = id if len(custom_name_prefix) == 0 else f'{custom_name_prefix}.{id}'
         self.title = title if len(custom_name_prefix) == 0 else f'{custom_name_prefix}.{title}'
         self.url = url
@@ -752,6 +766,7 @@ class DownloadInfo:
 # of the process, so a pending download that survives a restart needs the
 # password re-supplied by re-adding it.
 _PERSISTED_DOWNLOAD_FIELDS = (
+    "engine", "media_type", "use_cookies", "gallery_files", "active_engine",
     "id",
     "title",
     "url",
@@ -1003,6 +1018,7 @@ class Download:
         return ydl
 
     def _download(self):
+        selected = 'yt-dlp'
         # Run in our own process group so cancel() can SIGKILL the whole
         # group (yt-dlp + any ffmpeg children it spawned for merge/postproc),
         # instead of orphaning ffmpeg when only the yt-dlp process is killed.
@@ -1037,7 +1053,33 @@ class Download:
         # Bound outside the try so the except branch can read what was captured
         # before the error was raised.
         ytdl_logger = _DownloadYtdlLogger()
+        first_engine_error = None
+
+        def report_error(message):
+            if first_engine_error:
+                message = f'{first_engine_error}\nFallback yt-dlp: {message}'
+            self.status_queue.put({'status': 'error', 'msg': message})
+
         try:
+            from gallery import download_gallery, engine_for_url
+            selected = engine_for_url(self.info.url, DownloadOptions.from_info(self.info))
+            if selected == 'gallery-dl-rs':
+                self.status_queue.put({'status': 'preparing', 'active_engine': selected})
+                try:
+                    download_gallery(self, self.status_queue.put)
+                    self.status_queue.put({'status': 'finished', 'active_engine': selected})
+                    return
+                except Exception as gallery_error:
+                    # Only auto selection may change engines, and never after
+                    # output exists or when doing so would lose image intent.
+                    if (self.info.engine != 'auto' or self.info.media_type == 'images'
+                            or self.info.download_type != 'video' or self._gallery_has_output()):
+                        raise
+                    first_engine_error = str(gallery_error)
+                    self.status_queue.put({'status': 'preparing', 'active_engine': 'yt-dlp',
+                                           'msg': f'{first_engine_error}\nTrying yt-dlp fallback'})
+            else:
+                self.status_queue.put({'status': 'preparing', 'active_engine': 'yt-dlp'})
             debug_logging = logging.getLogger().isEnabledFor(logging.DEBUG)
             put_status = self._make_progress_hook()
             put_status_postprocessor = self._make_postprocessor_hook()
@@ -1121,18 +1163,26 @@ class Download:
                 self.status_queue.put({'status': 'finished'})
             else:
                 msg = '\n'.join(ytdl_logger.warnings) or f'yt-dlp failed with exit code {ret}'
-                self.status_queue.put({'status': 'error', 'msg': msg})
+                report_error(msg)
             log.info(f"Finished download for: {self.info.title}")
         except yt_dlp.utils.YoutubeDLError as exc:
             log.error(f"Download error for {self.info.title}: {str(exc)}")
-            self.status_queue.put({'status': 'error', 'msg': ytdl_logger.failure_message(str(exc))})
+            report_error(ytdl_logger.failure_message(str(exc)))
         except Exception as exc:
             log.exception(f"yt-dlp crashed downloading {self.info.title}")
-            self.status_queue.put({'status': 'error', 'msg': unexpected_ytdl_error(exc)})
+            report_error(str(exc) if selected == 'gallery-dl-rs' else unexpected_ytdl_error(exc))
         except KeyboardInterrupt:
             # cancel()'s SIGINT: the download is being removed, so there is no
             # status to report; just exit without a traceback.
             log.info(f"Download interrupted: {self.info.title}")
+
+    def _gallery_has_output(self):
+        import hashlib
+        from pathlib import Path
+        task = hashlib.sha256(self.info.url.encode()).hexdigest()[:16]
+        prefix = _sanitize_path_component(self.info.custom_name_prefix) or ''
+        target = Path(self.download_dir) / f'{prefix}gallery-{task}'
+        return target.is_dir() and any(target.iterdir())
 
     async def start(self, notifier, executor=None):
         log.info(f"Preparing download for: {self.info.title}")
@@ -1240,6 +1290,18 @@ class Download:
             if self.canceled:
                 log.info(f"Download {self.info.title} is canceled; stopping status updates.")
                 return
+            if 'active_engine' in status:
+                self.info.active_engine = status['active_engine']
+            if 'gallery_file' in status:
+                path = status['gallery_file']
+                real_root = os.path.realpath(self.download_dir)
+                if not _is_within_directory(real_root, os.path.realpath(path)):
+                    continue
+                relative = os.path.relpath(path, self.download_dir)
+                if not any(f['filename'] == relative for f in self.info.gallery_files):
+                    self.info.gallery_files.append({'filename': relative, 'size': os.path.getsize(path)})
+                self.info.filename = self.info.gallery_files[0]['filename']
+                self.info.size = sum(f['size'] for f in self.info.gallery_files)
             self.tmpfilename = status.get('tmpfilename')
             if 'filename' in status:
                 fileName = status.get('filename')
@@ -1860,6 +1922,8 @@ class DownloadQueue:
             getattr(dl, 'ytdl_options_overrides', {}) or {},
             getattr(dl, 'video_password', None),
         )
+        from gallery import cookie_options
+        ytdl_options = cookie_options(dl.url, dl, self.config.STATE_DIR, ytdl_options)
         playlist_item_limit = getattr(dl, 'playlist_item_limit', 0)
         if playlist_item_limit > 0:
             log.info(f'playlist limit is set. Processing only first {playlist_item_limit} entries')
@@ -2116,15 +2180,27 @@ class DownloadQueue:
             log.warning('Rejected URL "%s": %s', url, url_error)
             await self.__record_add_failure(url, url_error, options, retry_entry)
             return {'status': 'error', 'msg': url_error}
+        from gallery import cookie_options, engine_for_url
+        selected_engine = engine_for_url(url, options)
+        if selected_engine == 'gallery-dl-rs':
+            entry = {'id': hashlib.sha256(url.encode()).hexdigest()[:16],
+                     'title': _short_title_for_failed_url(url), 'webpage_url': url, 'url': url}
+            return await self.__add_entry(entry, options, already, _add_gen, retry_entry)
+        extraction_options = cookie_options(url, options, self.config.STATE_DIR,
+                                           options.ytdl_options_overrides)
         extract_logger = _ExtractYtdlLogger()
         try:
             entry = await asyncio.get_running_loop().run_in_executor(
                 None,
                 partial(self.__extract_info, url, options.ytdl_options_presets,
-                        options.ytdl_options_overrides, extract_logger,
+                        extraction_options, extract_logger,
                         video_password=options.video_password),
             )
         except yt_dlp.utils.YoutubeDLError as exc:
+            if options.engine == 'auto' and options.download_type == 'video':
+                entry = {'id': hashlib.sha256(url.encode()).hexdigest()[:16],
+                         'title': _short_title_for_failed_url(url), 'webpage_url': url, 'url': url}
+                return await self.__add_entry(entry, options.replace(engine='gallery-dl-rs'), already, _add_gen, retry_entry)
             msg = str(exc)
             await self.__record_add_failure(url, msg, options, retry_entry)
             return {'status': 'error', 'msg': msg}
@@ -2244,6 +2320,9 @@ class DownloadQueue:
                     if getattr(dl.info, 'filename', None):
                         rel_names.append(dl.info.filename)
                     for extra in (getattr(dl.info, 'chapter_files', None) or []):
+                        if isinstance(extra, dict) and extra.get('filename'):
+                            rel_names.append(extra['filename'])
+                    for extra in (getattr(dl.info, 'gallery_files', None) or []):
                         if isinstance(extra, dict) and extra.get('filename'):
                             rel_names.append(extra['filename'])
                     for extra in (getattr(dl.info, 'subtitle_files', None) or []):

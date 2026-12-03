@@ -125,6 +125,14 @@
               </div>
             </td>
           </tr>
+        @for (file of entry[1].gallery_files || []; track file.filename) {
+          <tr>
+            <td></td>
+            <td colspan="4"><a [href]="buildChapterDownloadLink(entry[1], file.filename)" download>{{ getChapterFileName(file.filename) }}</a></td>
+            <td>{{ file.size | fileSize }}</td>
+            <td colspan="2">{{ entry[1].active_engine || 'gallery-dl-rs' }}</td>
+          </tr>
+        }
         @if (entry[1].chapter_files && entry[1].chapter_files.length > 0) {
           @for (chapterFile of entry[1].chapter_files; track chapterFile.filename) {
             <tr [class.disabled]='entry[1].deleting'>

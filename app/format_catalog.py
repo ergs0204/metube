@@ -52,6 +52,10 @@ def _audio_format(id_: str, text: str, *bitrates: str, tags: bool = True) -> dic
 
 
 CATALOG: dict = {
+    'engine': _choice('auto', _options(
+        ('auto', 'Automatic (with fallback)'), ('yt-dlp', 'yt-dlp'), ('gallery-dl-rs', 'gallery-dl-rs'))),
+    'media_type': _choice('all', _options(
+        ('all', 'All media'), ('video', 'Video'), ('images', 'Images'))),
     'download_type': _choice('video', [
         {
             'id': 'video',

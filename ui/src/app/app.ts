@@ -88,6 +88,30 @@ export class App implements AfterViewInit, OnInit, OnDestroy {
   autoStart: boolean;
   playlistItemLimit!: number;
   splitByChapters: boolean;
+  engine = this.settings.get('metube_engine') || 'auto';
+  mediaType = this.settings.get('metube_media_type') || 'all';
+  useCookies = this.settings.get('metube_use_cookies') !== 'false';
+  cookiePlatform = 'shared';
+  cookiePlatforms = ['shared', 'x', 'threads', 'xiaohongshu', 'instagram', 'facebook',
+    'bluesky', 'reddit', 'pinterest', 'pixiv', 'imgur', 'tumblr'];
+
+  engineSettingsChanged() {
+    this.settings.set('metube_engine', this.engine);
+    this.settings.set('metube_media_type', this.mediaType);
+    this.settings.set('metube_use_cookies', String(this.useCookies));
+  }
+
+  cookiePlatformChanged() {
+    this.refreshCookieStatus();
+  }
+
+  get engineChoices(): { id: string; text: string }[] {
+    return (this.downloads.formats as unknown as { engine?: { options: { id: string; text: string }[] } })?.engine?.options || [];
+  }
+
+  get mediaChoices(): { id: string; text: string }[] {
+    return (this.downloads.formats as unknown as { media_type?: { options: { id: string; text: string }[] } })?.media_type?.options || [];
+  }
   sponsorblock: boolean;
   audioTags: string;
   chapterTemplate: string;
@@ -718,6 +742,9 @@ export class App implements AfterViewInit, OnInit, OnDestroy {
     const allowYtdlOptionsOverrides = this.allowYtdlOptionsOverrides();
     return {
       url: overrides.url ?? this.addUrl,
+      engine: overrides.engine ?? this.engine,
+      mediaType: overrides.mediaType ?? this.mediaType,
+      useCookies: overrides.useCookies ?? this.useCookies,
       downloadType: overrides.downloadType ?? this.downloadType,
       codec: overrides.codec ?? this.codec,
       quality: overrides.quality ?? this.quality,
@@ -910,7 +937,7 @@ export class App implements AfterViewInit, OnInit, OnDestroy {
     if (!input.files?.length) return;
     this.cookieUploadInProgress = true;
     this.cdr.markForCheck();
-    this.downloads.uploadCookies(input.files[0]).subscribe({
+    this.downloads.uploadCookies(input.files[0], this.cookiePlatform).subscribe({
       next: (response) => {
         if (response?.status === 'ok') {
           this.hasCookies = true;
@@ -954,7 +981,7 @@ export class App implements AfterViewInit, OnInit, OnDestroy {
   }
 
   deleteCookies() {
-    this.downloads.deleteCookies().subscribe({
+    this.downloads.deleteCookies(this.cookiePlatform).subscribe({
       next: (response) => {
         if (response?.status === 'ok') {
           this.refreshCookieStatus();
@@ -971,7 +998,7 @@ export class App implements AfterViewInit, OnInit, OnDestroy {
   }
 
   private refreshCookieStatus() {
-    this.downloads.getCookieStatus().subscribe(data => {
+    this.downloads.getCookieStatus(this.cookiePlatform).subscribe(data => {
       this.hasCookies = !!(data && typeof data === 'object' && 'has_cookies' in data && data.has_cookies);
       this.cdr.markForCheck();
     });

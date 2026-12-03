@@ -1,0 +1,24 @@
+name: Gallery fork checks
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm install -g corepack && corepack enable
+      - run: pnpm install --frozen-lockfile
+        working-directory: ui
+      - run: pnpm run lint && pnpm run build && pnpm exec ng test --watch=false
+        working-directory: ui
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --frozen --group dev
+      - run: uv run python -m compileall -q app
+      - run: uv run pytest app/tests/
