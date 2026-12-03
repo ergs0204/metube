@@ -4,7 +4,7 @@ index 30f274a..4c8c5be 100644
 +++ b/src/cookies.rs
 @@ -392,6 +392,23 @@ fn is_cookie_octet(byte: u8) -> bool {
  }
- 
+
  fn valid_cookie_value(value: &str) -> bool {
 +    // Browser exports (notably Meta's rur) retain backslash escapes inside
 +    // quoted values. Preserve them verbatim, but never accept header controls,
@@ -29,7 +29,7 @@ index 30f274a..4c8c5be 100644
 @@ -399,6 +416,19 @@ fn valid_cookie_value(value: &str) -> bool {
      contents.bytes().all(is_cookie_octet)
  }
- 
+
 +#[test]
 +fn exported_quoted_cookie_preserves_escapes() {
 +    let value = r#""region\054123\054456""#;
@@ -46,8 +46,97 @@ index 30f274a..4c8c5be 100644
  #[cfg(test)]
  mod ytdl_tests {
      use super::YtdlCookies;
+diff --git a/src/sites/social/shortlink.rs b/src/sites/social/shortlink.rs
+index 912e6a9..7e5c670 100644
+--- a/src/sites/social/shortlink.rs
++++ b/src/sites/social/shortlink.rs
+@@ -36,6 +36,8 @@ pub(super) static COOKIE_DOMAINS: &[&str] = &[
+     "kuaishou.com",
+     "xiaohongshu.com",
+     "douyin.com",
++    "threads.com",
++    "threads.net",
+ ];
+
+ fn short(url: &Url) -> Option<&'static str> {
+@@ -44,6 +46,18 @@ fn short(url: &Url) -> Option<&'static str> {
+     }
+     let host = url.host_str()?;
+     let path = url.path().trim_matches('/');
++    if matches!(
++        host,
++        "threads.com" | "www.threads.com" | "threads.net" | "www.threads.net"
++    ) {
++        let token = path.strip_prefix("share/")?;
++        return (!token.is_empty()
++            && token.len() <= 200
++            && token
++                .bytes()
++                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
++        .then_some("threads.com");
++    }
+     let (_, domain) = HOSTS.iter().find(|(short, _)| *short == host)?;
+     (!path.is_empty() && path.len() <= 200).then_some(*domain)
+ }
+@@ -155,4 +169,56 @@ mod tests {
+         let requests = server.join().unwrap();
+         assert!(requests[0].starts_with("GET /a/AbC "));
+     }
++
++    #[tokio::test]
++    async fn threads_share_queues_post_and_rejects_offsite_redirect() {
++        let redirect = b"HTTP/1.1 302 Found\r\nLocation: https://www.threads.com/@someone/post/BA\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
++        let away = b"HTTP/1.1 302 Found\r\nLocation: https://evil.test/@someone/post/BA\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
++        let (root, server) = crate::sites::testing::serve(vec![redirect, away]);
++        let http = crate::sites::testing::http("shortlink", root);
++        let url = Url::parse("https://www.threads.com/share/BAjPOSJ5kU").unwrap();
++        let mut events = extract(&http, url.clone());
++        let first = futures_util::StreamExt::next(&mut events)
++            .await
++            .unwrap()
++            .unwrap();
++        let crate::event::ExtractionEvent::BeginChild(scope) = first else {
++            panic!("expected child");
++        };
++        scope.control.cancel();
++        drop(events);
++        let events: Vec<_> = futures_util::StreamExt::collect(extract(&http, url)).await;
++        assert!(
++            events[0]
++                .as_ref()
++                .unwrap_err()
++                .to_string()
++                .contains("did not redirect to its site")
++        );
++        let requests = server.join().unwrap();
++        assert!(requests[0].starts_with("GET /share/BAjPOSJ5kU "));
++    }
++
++    #[test]
++    fn threads_share_matches_only_bounded_tokens() {
++        for host in [
++            "threads.com",
++            "www.threads.com",
++            "threads.net",
++            "www.threads.net",
++        ] {
++            assert_eq!(
++                short(&Url::parse(&format!("https://{host}/share/Ab_12-?x=1")).unwrap()),
++                Some("threads.com")
++            );
++        }
++        for url in [
++            "https://threads.com/share/",
++            "https://threads.com/share/a/b",
++            "https://threads.com/@someone/post/BA",
++            "https://threads.com.evil.test/share/a",
++        ] {
++            assert_eq!(short(&Url::parse(url).unwrap()), None);
++        }
++    }
+ }
 diff --git a/src/sites/social/threads.rs b/src/sites/social/threads.rs
-index ceabd38..c07d95b 100644
+index ceabd38..6ccfabb 100644
 --- a/src/sites/social/threads.rs
 +++ b/src/sites/social/threads.rs
 @@ -84,32 +84,52 @@ fn extract(http: &Http, url: Url) -> Events<'_> {
@@ -128,10 +217,41 @@ index ceabd38..c07d95b 100644
              }
          };
          if media.get("code").and_then(Value::as_str) != Some(code.as_str()) {
-@@ -443,6 +463,48 @@ mod tests {
+@@ -298,9 +318,15 @@ fn items(media: &Value) -> Vec<Item> {
+         .and_then(Value::as_str)
+         .map(str::to_owned);
+     let timestamp = media.get("taken_at").and_then(Value::as_i64);
+-    let children: Vec<&Value> = match media.get("carousel_media").and_then(Value::as_array) {
++    // Inline attachments have their own media object, but belong to the
++    // requested outer post. Do not traverse arbitrary quoted/recommended posts.
++    let attachment = media
++        .pointer("/text_post_app_info/linked_inline_media")
++        .filter(|value| value.is_object())
++        .unwrap_or(media);
++    let children: Vec<&Value> = match attachment.get("carousel_media").and_then(Value::as_array) {
+         Some(list) if !list.is_empty() => list.iter().collect(),
+-        _ => vec![media],
++        _ => vec![attachment],
+     };
+     let mut items = Vec::new();
+     for child in children {
+@@ -443,6 +469,61 @@ mod tests {
                   "image_versions2": {"candidates": [{"url": "https://cdn.example/poster.jpg"}]}}]}}})
      }
- 
+
++    #[test]
++    fn linked_inline_carousel_is_extracted_with_outer_post_identity() {
++        let mut outer = json!({"pk": "99", "code": "OUTER", "user": {"username": "owner"},
++            "text_post_app_info": {"linked_inline_media": carousel()["data"]["media"].clone()}});
++        let files = items(&outer);
++        assert_eq!(files.len(), 2);
++        assert_eq!(files[1].url.as_str(), "https://cdn.example/v.mp4");
++        assert_eq!(files[0].keywords["post_id"], "99");
++        assert_eq!(files[0].keywords["shortcode"], "OUTER");
++        outer["text_post_app_info"]["linked_inline_media"] = Value::Null;
++        assert!(items(&outer).is_empty());
++    }
++
 +    #[tokio::test]
 +    async fn authenticated_reply_uses_media_info() {
 +        let fixture = carousel()["data"]["media"].clone();
