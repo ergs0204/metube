@@ -106,8 +106,8 @@
         </div>
         <div class="col-md-4 d-flex align-items-end">
           <label class="form-check-label mb-2">
-            <input type="checkbox" name="useCookies" class="form-check-input me-2" [(ngModel)]="useCookies" (ngModelChange)="engineSettingsChanged()">
-            Use saved platform cookies
+            <input type="checkbox" name="blurPreviews" class="form-check-input me-2" [(ngModel)]="blurPreviews" (ngModelChange)="blurPreviewsChanged()">
+            Blur previews
           </label>
         </div>
         <small class="text-body-secondary">Gallery downloads use original media, not the yt-dlp quality, conversion or clipping options. Automatic fallback stops after any gallery file is saved.</small>
@@ -642,7 +642,7 @@
   }
   <app-downloading-section />
 
-  <app-completed-section />
+  <app-completed-section [blurPreviews]="blurPreviews" />
 
   <app-subscriptions-section />
 </main><!-- /.container -->
