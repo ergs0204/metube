@@ -50,7 +50,7 @@
                 }
               </div>
               <span ngbTooltip="{{buildResultItemTooltip(entry[1])}}">@if (!!entry[1].filename) {
-                <a href="{{buildDownloadLink(entry[1])}}" target="_blank">{{ entry[1].title }}</a>
+                <a href="{{buildDownloadLink(entry[1])}}" target="_blank">{{ completedTitle(entry[1]) }}</a>
               } @else {
                 @if (entry[1].status === 'error') {
                   <button type="button" class="btn btn-link p-0 text-start align-baseline" (click)="toggleErrorDetail(entry[0])">
@@ -62,7 +62,7 @@
                     }
                   </button>
                 } @else {
-                  <span>{{entry[1].title}}</span>
+                  <span>{{completedTitle(entry[1])}}</span>
                 }
               }</span>
               @if (entry[1].status === 'error' && isErrorExpanded(entry[0])) {
@@ -100,7 +100,7 @@
               {{ formatCodecLabel(entry[1]) }}
             </td>
             <td>
-              @if (entry[1].size) {
+              @if (entry[1].size && !isImageGallery(entry[1])) {
                 <span>{{ entry[1].size | fileSize }}</span>
               }
             </td>
@@ -125,6 +125,26 @@
               </div>
             </td>
           </tr>
+        @if (entry[1].gallery_files?.length) {
+          <tr [class.disabled]="entry[1].deleting">
+             <td></td>
+            <td colspan="7">
+              <div class="gallery-previews">
+                @for (file of entry[1].gallery_files || []; track file.filename; let index = $index) {
+                  @if (isImageFile(file.filename)) {
+                    <a [href]="buildChapterDownloadLink(entry[1], file.filename)" target="_blank" rel="noopener"
+                      [attr.aria-label]="'Open image ' + (index + 1) + ' from ' + completedTitle(entry[1])">
+                      <img [src]="buildChapterDownloadLink(entry[1], file.filename)"
+                        [alt]="'Image ' + (index + 1)" width="144" height="144" loading="lazy" decoding="async" />
+                    </a>
+                  } @else {
+                    <a [href]="buildChapterDownloadLink(entry[1], file.filename)" download>{{ getChapterFileName(file.filename) }}</a>
+                  }
+                }
+              </div>
+            </td>
+          </tr>
+        }
         @if (entry[1].chapter_files && entry[1].chapter_files.length > 0) {
           @for (chapterFile of entry[1].chapter_files; track chapterFile.filename) {
             <tr [class.disabled]='entry[1].deleting'>

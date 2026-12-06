@@ -19,6 +19,9 @@ from typing import Any, Optional
 
 @dataclass(frozen=True)
 class DownloadOptions:
+    engine: str = 'auto'
+    media_type: str = 'all'
+    use_cookies: bool = True
     download_type: str = 'video'
     codec: str = 'auto'
     format: str = 'any'

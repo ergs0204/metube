@@ -363,6 +363,7 @@ class SubscriptionInfo:
     def download_options(self) -> DownloadOptions:
         """The options every video this subscription queues is downloaded with."""
         return DownloadOptions(
+            engine='yt-dlp',
             download_type=self.download_type,
             codec=self.codec,
             format=self.format,

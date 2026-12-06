@@ -365,6 +365,7 @@ async def test_presets_endpoint_returns_names(mock_dqueue, monkeypatch):
 @pytest.mark.asyncio
 async def test_cookie_status(mock_dqueue):
     req = MagicMock(spec=web.Request)
+    req.query = {}
     resp = await main.cookie_status(req)
     assert resp.status == 200
     data = json.loads(resp.text)
@@ -382,6 +383,7 @@ async def test_options_add_cors(mock_dqueue):
 @pytest.mark.asyncio
 async def test_upload_cookies_missing_field(mock_dqueue):
     req = MagicMock(spec=web.Request)
+    req.query = {}
     reader = MagicMock()
     field = MagicMock()
     field.name = "wrongname"

@@ -136,7 +136,7 @@ async def test_add_unsupported_url_recorded_as_failed_entry(dq_env):
 
     dq = DownloadQueue(dq_env, notifier)
     with patch.object(DownloadQueue, "_DownloadQueue__extract_info", boom):
-        result = await dq.add(url, DownloadOptions())
+        result = await dq.add(url, DownloadOptions(engine='yt-dlp'))
     assert result["status"] == "error"
     assert dq.done.exists(url)
     failed = dq.done.get(url)
@@ -147,6 +147,21 @@ async def test_add_unsupported_url_recorded_as_failed_entry(dq_env):
     # title is shortened to the hostname so the Completed row stays readable.
     assert failed.info.title == "example.com"
     notifier.completed.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_auto_falls_back_to_gallery_after_extraction_failure(dq_env):
+    import ytdl
+    notifier = AsyncMock()
+    url = 'https://example.com/gallery'
+    dq = DownloadQueue(dq_env, notifier)
+    with patch.object(DownloadQueue, '_DownloadQueue__extract_info',
+                      side_effect=ytdl.yt_dlp.utils.YoutubeDLError('unsupported')):
+        result = await dq.add(url, DownloadOptions(auto_start=False, use_cookies=False))
+    assert result['status'] == 'ok'
+    info = dq.pending.get(url).info
+    assert info.engine == 'gallery-dl-rs'
+    assert info.use_cookies is False
 
 
 @pytest.mark.asyncio
