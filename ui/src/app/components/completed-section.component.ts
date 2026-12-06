@@ -135,6 +135,26 @@ export class CompletedSectionComponent {
     return formatCodecLabel(download, catalogTypes(this.downloads.formats));
   }
 
+  isImageFile(filename: string): boolean {
+    return /\.(jpe?g|png|webp|gif|avif|bmp)$/i.test(filename);
+  }
+
+  isImageGallery(download: Download): boolean {
+    return !!download.gallery_files?.length &&
+      download.gallery_files.every((file) => this.isImageFile(file.filename));
+  }
+
+  completedTitle(download: Download): string {
+    if (download.gallery_files?.length) {
+      try {
+        return new URL(download.url).hostname;
+      } catch {
+        return download.title;
+      }
+    }
+    return download.title;
+  }
+
   private report(res: unknown, fallbackMsg: string) {
     const error = actionError(res);
     if (error) {

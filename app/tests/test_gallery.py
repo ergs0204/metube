@@ -14,6 +14,13 @@ from types import SimpleNamespace
 import ytdl  # Load dependencies before subprocess is mocked by adapter tests.
 
 
+def test_readable_gallery_names_use_underscores():
+    from gallery import readable_gallery_filename, GALLERY_FILENAME
+    assert readable_gallery_filename('alice_My new-post_01.jpg') == 'alice_My_new_post_01.jpg'
+    assert 'post_id' not in GALLERY_FILENAME
+    assert 'shortcode' not in GALLERY_FILENAME
+
+
 def test_platform_matches_domain_boundary():
     assert platform_for_url('https://www.x.com/u/status/1') == 'x'
     assert platform_for_url('https://x.com.evil.example/1') is None

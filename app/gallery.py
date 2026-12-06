@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -26,6 +27,14 @@ PLATFORMS = {
 }
 IMAGE_EXTENSIONS = ('jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'heic', 'heif', 'bmp', 'tiff')
 VIDEO_EXTENSIONS = ('mp4', 'webm', 'mov', 'mkv', 'm4v', 'avi', 'ts')
+GALLERY_FILENAME = "{username|author|uploader|'media'}_{title[:80]|description[:80]|caption[:80]|'untitled'}_{num|index|'01':>02}.{extension}"
+
+
+def readable_gallery_filename(name):
+    from ytdl import _sanitize_path_component
+
+    name = re.sub(r'[\s-]+', '_', name)
+    return _sanitize_path_component(name) or 'media'
 
 
 def safe_extractor_reason(stderr):
@@ -104,6 +113,7 @@ def download_gallery(download, put_status):
         command = [
             'gallery-dl-rs', '--native-config-ignore', '--proxy', proxy,
             '--directory', staging, '--jobs', '1', '--quiet',
+            '--filename', GALLERY_FILENAME,
         ]
         cookiefile = download.ytdl_opts.get('cookiefile')
         if cookiefile:
@@ -116,6 +126,7 @@ def download_gallery(download, put_status):
             command += ['--range', f'1-{download.info.playlist_item_limit}']
         command += ['--', download.info.url]
         published = set()
+        published_names = set()
 
         def publish():
             # Never follow symlinks or expose partial/checkpoint/config files.
@@ -128,12 +139,20 @@ def download_gallery(download, put_status):
                 key = str(relative)
                 if key in published:
                     continue
-                name = hashlib.sha256(key.encode()).hexdigest()[:10] + '-' + (_sanitize_path_component(path.name) or 'media')
+                name = readable_gallery_filename(path.name)
+                # Some extractors restart numbering in nested galleries. Keep
+                # names readable without overwriting a sibling with the same name.
+                stem, extension = os.path.splitext(name)
+                suffix = 2
+                while name in published_names:
+                    name = f'{stem}_{suffix:02}{extension}'
+                    suffix += 1
                 destination = os.path.realpath(os.path.join(target, name))
                 if not _is_within_directory(target, destination):
                     raise ValueError('Gallery filename escapes task directory')
                 os.replace(path, destination)
                 published.add(key)
+                published_names.add(name)
                 put_status({'status': 'downloading', 'gallery_file': destination,
                             'msg': f'{len(published)} files downloaded'})
 
