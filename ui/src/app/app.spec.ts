@@ -229,6 +229,23 @@ describe('App', () => {
     expect(app).toBeTruthy();
   });
 
+  it('uses saved cookies by default even when the old checkbox was disabled', () => {
+    TestBed.inject(SettingsStore).set('metube_use_cookies', 'false');
+    const app = TestBed.createComponent(App).componentInstance;
+    expect(app.useCookies).toBe(true);
+  });
+
+  it('remembers the preview blur preference independently of cookies', () => {
+    const settings = TestBed.inject(SettingsStore);
+    settings.set('metube_blur_previews', 'true');
+    const app = TestBed.createComponent(App).componentInstance;
+    expect(app.blurPreviews).toBe(true);
+    app.blurPreviews = false;
+    app.blurPreviewsChanged();
+    expect(settings.get('metube_blur_previews')).toBe('false');
+    expect(app.useCookies).toBe(true);
+  });
+
   it('focuses the URL box on load, before the queue has arrived, for a quick paste', async () => {
     downloads.loading = true;
     const fixture = TestBed.createComponent(App);

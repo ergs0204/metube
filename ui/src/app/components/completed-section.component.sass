@@ -17,3 +17,11 @@
   a:focus-visible
     outline: 2px solid var(--bs-primary)
     outline-offset: 2px
+
+  &.previews-blurred
+    a
+      overflow: hidden
+      border-radius: .375rem
+
+    img
+      filter: blur(12px)

@@ -90,7 +90,8 @@ export class App implements AfterViewInit, OnInit, OnDestroy {
   splitByChapters: boolean;
   engine = this.settings.get('metube_engine') || 'auto';
   mediaType = this.settings.get('metube_media_type') || 'all';
-  useCookies = this.settings.get('metube_use_cookies') !== 'false';
+  useCookies = true;
+  blurPreviews = this.settings.get('metube_blur_previews') === 'true';
   cookiePlatform = 'shared';
   cookiePlatforms = ['shared', 'x', 'threads', 'xiaohongshu', 'instagram', 'facebook',
     'bluesky', 'reddit', 'pinterest', 'pixiv', 'imgur', 'tumblr'];
@@ -98,7 +99,10 @@ export class App implements AfterViewInit, OnInit, OnDestroy {
   engineSettingsChanged() {
     this.settings.set('metube_engine', this.engine);
     this.settings.set('metube_media_type', this.mediaType);
-    this.settings.set('metube_use_cookies', String(this.useCookies));
+  }
+
+  blurPreviewsChanged() {
+    this.settings.set('metube_blur_previews', String(this.blurPreviews));
   }
 
   cookiePlatformChanged() {

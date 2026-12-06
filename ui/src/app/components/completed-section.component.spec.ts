@@ -11,8 +11,13 @@ describe('Completed gallery presentation', () => {
   }) as Download;
 
   it('shows only the source hostname for gallery headings', () => {
-    expect(component.completedTitle(gallery(['one.jpg']))).toBe('www.facebook.com');
+    expect(component.completedTitle(gallery(['one.jpg', 'two.jpg']))).toBe('www.facebook.com');
     expect(component.completedTitle({ title: 'Video title' } as Download)).toBe('Video title');
+  });
+
+  it('shows the filename directly for a single gallery result', () => {
+    expect(component.completedTitle(gallery(['folder/alice_caption_01.jpg']))).toBe('alice_caption_01.jpg');
+    expect(component.completedTitle(gallery(['folder/alice_clip_01.mp4']))).toBe('alice_clip_01.mp4');
   });
 
   it('hides aggregate size only for all-image galleries', () => {

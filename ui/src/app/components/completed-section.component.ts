@@ -5,6 +5,7 @@ import {
   Component,
   DestroyRef,
   inject,
+  input,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -60,6 +61,7 @@ import { ItemCheckboxComponent } from './slave-checkbox.component';
   styleUrl: './completed-section.component.sass',
 })
 export class CompletedSectionComponent {
+  readonly blurPreviews = input(false);
   readonly downloads = inject(DownloadsService);
   private toasts = inject(ToastService);
   private settings = inject(SettingsStore);
@@ -145,6 +147,9 @@ export class CompletedSectionComponent {
   }
 
   completedTitle(download: Download): string {
+    if (download.gallery_files?.length === 1) {
+      return this.getChapterFileName(download.gallery_files[0].filename);
+    }
     if (download.gallery_files?.length) {
       try {
         return new URL(download.url).hostname;
