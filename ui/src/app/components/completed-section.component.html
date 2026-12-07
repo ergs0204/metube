@@ -144,16 +144,31 @@
               <div class="gallery-previews" [class.previews-blurred]="blurPreviews()">
                 @for (file of entry[1].gallery_files || []; track file.filename; let index = $index) {
                   @if (isImageFile(file.filename)) {
+                    <div class="gallery-card">
                     <a [href]="buildChapterDownloadLink(entry[1], file.filename)" target="_blank" rel="noopener"
                       [attr.aria-label]="'Open image ' + (index + 1) + ' from ' + completedTitle(entry[1])">
                       <img [src]="buildChapterDownloadLink(entry[1], file.filename)"
                         [alt]="'Image ' + (index + 1)" width="144" height="144" loading="lazy" decoding="async" />
                     </a>
-                  } @else {
-                    <a [href]="buildChapterDownloadLink(entry[1], file.filename)" download>{{ getChapterFileName(file.filename) }}</a>
+                    <a class="gallery-download btn btn-sm btn-outline-secondary" [href]="buildChapterDownloadLink(entry[1], file.filename)" download
+                      [attr.aria-label]="'Download ' + getChapterFileName(file.filename)">
+                      <fa-icon [icon]="faDownload" /> Download {{ index + 1 }}
+                    </a>
+                    </div>
                   }
                 }
               </div>
+              <ul class="gallery-file-list">
+                @for (file of entry[1].gallery_files || []; track file.filename) {
+                  @if (!isImageFile(file.filename)) {
+                    <li>
+                      <a [href]="buildChapterDownloadLink(entry[1], file.filename)" download>
+                        <fa-icon [icon]="faDownload" class="me-2" />{{ getChapterFileName(file.filename) }}
+                      </a>
+                    </li>
+                  }
+                }
+              </ul>
             </td>
           </tr>
         }

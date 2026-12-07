@@ -31,4 +31,10 @@ describe('Completed gallery presentation', () => {
     expect(component.isImageFile('folder/video.mp4')).toBe(false);
     expect(component.isImageFile('folder/page.html')).toBe(false);
   });
+
+  it('recognizes video attachments in mixed galleries', () => {
+    expect(component.isVideoFile('folder/clip_01.mp4')).toBe(true);
+    expect(component.isVideoFile('folder/clip_02.WEBM')).toBe(true);
+    expect(component.isVideoFile('folder/photo.jpg')).toBe(false);
+  });
 });
