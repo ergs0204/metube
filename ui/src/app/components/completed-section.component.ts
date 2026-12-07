@@ -141,6 +141,10 @@ export class CompletedSectionComponent {
     return /\.(jpe?g|png|webp|gif|avif|bmp)$/i.test(filename);
   }
 
+  isVideoFile(filename: string): boolean {
+    return /\.(mp4|webm|mov|m4v|mkv|avi|ts)$/i.test(filename);
+  }
+
   isImageGallery(download: Download): boolean {
     return !!download.gallery_files?.length &&
       download.gallery_files.every((file) => this.isImageFile(file.filename));
