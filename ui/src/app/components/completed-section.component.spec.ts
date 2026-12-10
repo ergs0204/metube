@@ -37,4 +37,32 @@ describe('Completed gallery presentation', () => {
     expect(component.isVideoFile('folder/clip_02.WEBM')).toBe(true);
     expect(component.isVideoFile('folder/photo.jpg')).toBe(false);
   });
+
+  it('reveals and plays only the clicked video, tolerating playback rejection', async () => {
+    const revealedVideos = new Set<string>();
+    let plays = 0;
+    const video = { play: () => { plays++; return Promise.reject(new Error('Unsupported codec')); } } as unknown as HTMLVideoElement;
+    CompletedSectionComponent.prototype.revealAndPlayVideo.call(
+      Object.assign(Object.create(CompletedSectionComponent.prototype), { revealedVideos }), 'one.mp4', video,
+    );
+    await Promise.resolve();
+    expect(plays).toBe(1);
+    expect(revealedVideos.has('one.mp4')).toBe(true);
+    expect(revealedVideos.has('two.mp4')).toBe(false);
+  });
+
+  it('pauses and conceals the previous video when another starts', () => {
+    const instance = Object.assign(Object.create(CompletedSectionComponent.prototype), {
+      revealedVideos: new Set<string>(),
+    }) as CompletedSectionComponent;
+    let pauses = 0;
+    const first = { pause: () => pauses++ } as unknown as HTMLVideoElement;
+    const second = { pause: () => undefined } as unknown as HTMLVideoElement;
+    instance.videoStarted('first.mp4', first);
+    instance.videoStarted('second.mp4', second);
+    expect(pauses).toBe(1);
+    expect([...instance.revealedVideos]).toEqual(['second.mp4']);
+    instance.videoStarted('second.mp4', second);
+    expect(pauses).toBe(1);
+  });
 });

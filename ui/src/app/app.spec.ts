@@ -246,6 +246,12 @@ describe('App', () => {
     expect(app.useCookies).toBe(true);
   });
 
+  it('blurs previews by default but respects an explicit opt-out', () => {
+    expect(TestBed.createComponent(App).componentInstance.blurPreviews).toBe(true);
+    TestBed.inject(SettingsStore).set('metube_blur_previews', 'false');
+    expect(TestBed.createComponent(App).componentInstance.blurPreviews).toBe(false);
+  });
+
   it('focuses the URL box on load, before the queue has arrived, for a quick paste', async () => {
     downloads.loading = true;
     const fixture = TestBed.createComponent(App);

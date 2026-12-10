@@ -62,6 +62,23 @@ import { ItemCheckboxComponent } from './slave-checkbox.component';
 })
 export class CompletedSectionComponent {
   readonly blurPreviews = input(false);
+  readonly revealedVideos = new Set<string>();
+  private activeVideo?: HTMLVideoElement;
+
+  videoStarted(filename: string, video: HTMLVideoElement): void {
+    if (this.activeVideo && this.activeVideo !== video) {
+      this.activeVideo.pause();
+    }
+    this.activeVideo = video;
+    this.revealedVideos.clear();
+    this.revealedVideos.add(filename);
+  }
+
+  revealAndPlayVideo(filename: string, video: HTMLVideoElement): void {
+    this.videoStarted(filename, video);
+    // Keep native controls available if the browser cannot play this codec.
+    void video.play().catch(() => undefined);
+  }
   readonly downloads = inject(DownloadsService);
   private toasts = inject(ToastService);
   private settings = inject(SettingsStore);

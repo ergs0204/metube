@@ -11,7 +11,7 @@
     gap: .375rem
     width: 9rem
 
-  img
+  img, video
     display: block
     width: 9rem
     height: 9rem
@@ -29,8 +29,11 @@
       overflow: hidden
       border-radius: .375rem
 
-    img
-      filter: blur(12px)
+    img, video
+      filter: blur(4px)
+
+    .video-revealed video
+      filter: none
 
 .gallery-file-list
   list-style: none
@@ -43,3 +46,36 @@
 
   li + li
     margin-top: .5rem
+
+.video-preview
+  position: relative
+  width: 9rem
+  height: 9rem
+  overflow: hidden
+  border-radius: .375rem
+
+.video-preview-indicator
+  position: absolute
+  top: 50%
+  left: 50%
+  transform: translate(-50%, -50%)
+  pointer-events: none
+  width: 0
+  height: 0
+  border-top: .75rem solid transparent
+  border-bottom: .75rem solid transparent
+  border-left: 1.125rem solid #aaa
+
+.video-preview-reveal
+  position: absolute
+  inset: 0
+  width: 100%
+  height: 100%
+  border: 0
+  padding: 0
+  background: transparent
+  cursor: pointer
+
+  &:focus-visible
+    outline: 2px solid var(--bs-primary)
+    outline-offset: -2px

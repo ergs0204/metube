@@ -91,7 +91,7 @@ export class App implements AfterViewInit, OnInit, OnDestroy {
   engine = this.settings.get('metube_engine') || 'auto';
   mediaType = this.settings.get('metube_media_type') || 'all';
   useCookies = true;
-  blurPreviews = this.settings.get('metube_blur_previews') === 'true';
+  blurPreviews = this.settings.get('metube_blur_previews') !== 'false';
   cookiePlatform = 'shared';
   cookiePlatforms = ['shared', 'x', 'threads', 'xiaohongshu', 'instagram', 'facebook',
     'bluesky', 'reddit', 'pinterest', 'pixiv', 'imgur', 'tumblr'];

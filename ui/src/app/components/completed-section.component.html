@@ -77,6 +77,22 @@
                   </div>
                 }
               }
+              @if (entry[1].status === 'finished' && entry[1].filename &&
+                (entry[1].gallery_files?.length || 0) <= 1 && isVideoFile(entry[1].filename)) {
+                <div class="gallery-previews mt-2" [class.previews-blurred]="blurPreviews()">
+                  <div class="video-preview" [class.video-revealed]="revealedVideos.has(entry[1].filename)">
+                  <video #singleVideo [src]="buildDownloadLink(entry[1])" controls preload="metadata" playsinline
+                    (play)="videoStarted(entry[1].filename, singleVideo)"
+                    [attr.aria-label]="'Preview ' + completedTitle(entry[1])"></video>
+                  @if (blurPreviews() && !revealedVideos.has(entry[1].filename)) {
+                    <button type="button" class="video-preview-reveal" (click)="revealAndPlayVideo(entry[1].filename, singleVideo)"
+                      [attr.aria-label]="'Reveal and play ' + completedTitle(entry[1])">
+                      <span class="video-preview-indicator" aria-hidden="true"></span>
+                    </button>
+                  }
+                  </div>
+                </div>
+              }
               @if (entry[1].status === 'error' && isErrorExpanded(entry[0])) {
                 <div class="alert alert-danger py-2 px-3 mt-2 mb-0 small" style="border-left: 4px solid var(--bs-danger);">
                   <div class="d-flex justify-content-between align-items-start">
@@ -143,13 +159,27 @@
             <td colspan="7">
               <div class="gallery-previews" [class.previews-blurred]="blurPreviews()">
                 @for (file of entry[1].gallery_files || []; track file.filename; let index = $index) {
-                  @if (isImageFile(file.filename)) {
+                  @if (isImageFile(file.filename) || isVideoFile(file.filename)) {
                     <div class="gallery-card">
+                    @if (isVideoFile(file.filename)) {
+                      <div class="video-preview" [class.video-revealed]="revealedVideos.has(file.filename)">
+                      <video #galleryVideo [src]="buildChapterDownloadLink(entry[1], file.filename)" controls preload="metadata" playsinline
+                        (play)="videoStarted(file.filename, galleryVideo)"
+                        [attr.aria-label]="'Preview ' + getChapterFileName(file.filename)"></video>
+                      @if (blurPreviews() && !revealedVideos.has(file.filename)) {
+                        <button type="button" class="video-preview-reveal" (click)="revealAndPlayVideo(file.filename, galleryVideo)"
+                          [attr.aria-label]="'Reveal and play ' + getChapterFileName(file.filename)">
+                          <span class="video-preview-indicator" aria-hidden="true"></span>
+                        </button>
+                      }
+                      </div>
+                    } @else {
                     <a [href]="buildChapterDownloadLink(entry[1], file.filename)" target="_blank" rel="noopener"
                       [attr.aria-label]="'Open image ' + (index + 1) + ' from ' + completedTitle(entry[1])">
                       <img [src]="buildChapterDownloadLink(entry[1], file.filename)"
                         [alt]="'Image ' + (index + 1)" width="144" height="144" loading="lazy" decoding="async" />
                     </a>
+                    }
                     <a class="gallery-download btn btn-sm btn-outline-secondary" [href]="buildChapterDownloadLink(entry[1], file.filename)" download
                       [attr.aria-label]="'Download ' + getChapterFileName(file.filename)">
                       <fa-icon [icon]="faDownload" /> Download {{ index + 1 }}
