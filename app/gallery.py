@@ -1,6 +1,7 @@
 """Native gallery-dl-rs adapter. No shell, arbitrary config, or postprocessors."""
 
 import hashlib
+import http.cookiejar
 import os
 import re
 import subprocess
@@ -117,6 +118,26 @@ def download_gallery(download, put_status):
         ]
         cookiefile = download.ytdl_opts.get('cookiefile')
         if cookiefile:
+            # A Threads post may explicitly embed Instagram media. Preserve
+            # domain scoping and platform overrides in a private per-task jar.
+            if platform_for_url(download.info.url) == 'threads':
+                jar = http.cookiejar.MozillaCookieJar()
+                for source in (os.path.join(download.state_dir, 'cookies.txt'),
+                               os.path.join(download.state_dir, 'cookies-instagram.txt'), cookiefile):
+                    if not os.path.isfile(source):
+                        continue
+                    loaded = http.cookiejar.MozillaCookieJar(source)
+                    loaded.load(ignore_discard=True, ignore_expires=True)
+                    for cookie in loaded:
+                        if any(cookie.domain.lstrip('.') == domain or cookie.domain.lstrip('.').endswith('.' + domain)
+                               for domain in ('threads.com', 'threads.net', 'instagram.com')):
+                            jar.set_cookie(cookie)
+                for cookie in jar:
+                    if cookie.expires is None:
+                        cookie.expires = 0
+                cookiefile = os.path.join(staging, '.session-cookies.txt')
+                jar.save(cookiefile, ignore_discard=True, ignore_expires=True)
+                os.chmod(cookiefile, 0o600)
             command += ['--cookies', cookiefile]
         media_type = download.info.media_type
         extensions = IMAGE_EXTENSIONS if media_type == 'images' else VIDEO_EXTENSIONS

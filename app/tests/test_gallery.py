@@ -21,6 +21,37 @@ def test_readable_gallery_names_use_underscores():
     assert 'shortcode' not in GALLERY_FILENAME
 
 
+def test_threads_embed_cookie_jar_is_private_scoped_and_temporary(tmp_path):
+    import http.cookiejar
+    state = tmp_path / '.state'
+    state.mkdir()
+    shared = state / 'cookies.txt'
+    shared.write_text('# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tfixture\n.unrelated.test\tTRUE\t/\tTRUE\t0\tsecret\tignored\n')
+    threads = state / 'cookies-threads.txt'
+    threads.write_text('# Netscape HTTP Cookie File\n.threads.com\tTRUE\t/\tTRUE\t0\tsessionid\tthreadsfixture\n')
+    info = SimpleNamespace(url='https://www.threads.com/@user/post/BA', custom_name_prefix='',
+                           media_type='all', playlist_item_limit=0)
+    download = SimpleNamespace(download_dir=str(tmp_path), state_dir=str(state),
+                               allow_private=False, info=info, ytdl_opts={'cookiefile': str(threads)})
+    paths = []
+
+    def launch(command, **kwargs):
+        cookie = Path(command[command.index('--cookies') + 1])
+        paths.append(cookie)
+        assert cookie.stat().st_mode & 0o777 == 0o600
+        jar = http.cookiejar.MozillaCookieJar(str(cookie))
+        jar.load(ignore_discard=True, ignore_expires=True)
+        assert {c.domain for c in jar} == {'.threads.com', '.instagram.com'}
+        staging = Path(command[command.index('--directory') + 1])
+        (staging / 'video.mp4').write_bytes(b'fixture')
+        return MagicMock(wait=MagicMock(return_value=0), poll=MagicMock(return_value=0), stderr=io.BytesIO())
+
+    with patch('gallery.guarded_proxy', return_value=nullcontext('http://127.0.0.1:1')), patch('gallery.subprocess.Popen', side_effect=launch):
+        assert download_gallery(download, lambda event: None) == 1
+    assert not paths[0].exists()
+    assert 'threadsfixture' in threads.read_text()
+
+
 def test_platform_matches_domain_boundary():
     assert platform_for_url('https://www.x.com/u/status/1') == 'x'
     assert platform_for_url('https://x.com.evil.example/1') is None

@@ -154,10 +154,10 @@ index 912e6a9..d55dda1 100644
 +    }
  }
 diff --git a/src/sites/social/threads.rs b/src/sites/social/threads.rs
-index ceabd38..6ccfabb 100644
+index ceabd38..36d35ba 100644
 --- a/src/sites/social/threads.rs
 +++ b/src/sites/social/threads.rs
-@@ -84,32 +84,52 @@ fn extract(http: &Http, url: Url) -> Events<'_> {
+@@ -84,46 +84,108 @@ fn extract(http: &Http, url: Url) -> Events<'_> {
          let pk = shortcode_pk(&code)
              .expect("validated shortcode")
              .to_string();
@@ -235,7 +235,67 @@ index ceabd38..6ccfabb 100644
              }
          };
          if media.get("code").and_then(Value::as_str) != Some(code.as_str()) {
-@@ -298,9 +318,15 @@ fn items(media: &Value) -> Vec<Item> {
+             return Err(error("Threads post not found or not public"));
+         }
++        let files = items(&media);
++        if files.is_empty() {
++            if let Some(target) = instagram_attachment(&media) {
++                return Ok(crate::sites::queue(
++                    http,
++                    "threads",
++                    POST.subcategory,
++                    target,
++                    &Map::new(),
++                ));
++            }
++        }
+         Ok(crate::sites::events(crate::sites::post(
+-            &SITE,
+-            http,
+-            &POST,
+-            items(&media),
++            &SITE, http, &POST, files,
+         )))
+     })
+ }
+
++/// Only follow an explicit IG post preview whose shortcode matches the inline
++/// attachment. Never treat arbitrary links, profiles or recommendations as media.
++fn instagram_attachment(media: &Value) -> Option<Url> {
++    let code = media
++        .pointer("/text_post_app_info/linked_inline_media/code")?
++        .as_str()?;
++    shortcode_pk(code)?;
++    let target = Url::parse(
++        media
++            .pointer("/text_post_app_info/link_preview_attachment/url")?
++            .as_str()?,
++    )
++    .ok()?;
++    if target.scheme() != "https"
++        || !matches!(
++            target.host_str(),
++            Some("instagram.com" | "www.instagram.com")
++        )
++        || !target.username().is_empty()
++        || target.password().is_some()
++        || target.port().is_some()
++    {
++        return None;
++    }
++    let segments: Vec<_> = target.path().trim_matches('/').split('/').collect();
++    if !matches!(segments.as_slice(), ["p" | "reel" | "reels", id] if *id == code) {
++        return None;
++    }
++    // yt-dlp owns Instagram video extraction and is already a guarded native
++    // child extractor; its media requests retain the configured worker proxy.
++    Url::parse(&format!("ytdl:https://www.instagram.com/p/{code}/")).ok()
++}
++
+ #[derive(Debug, PartialEq)]
+ struct Operation {
+     doc_id: String,
+@@ -298,9 +360,15 @@ fn items(media: &Value) -> Vec<Item> {
          .and_then(Value::as_str)
          .map(str::to_owned);
      let timestamp = media.get("taken_at").and_then(Value::as_i64);
@@ -253,7 +313,35 @@ index ceabd38..6ccfabb 100644
      };
      let mut items = Vec::new();
      for child in children {
-@@ -443,6 +469,61 @@ mod tests {
+@@ -409,6 +477,27 @@ mod tests {
+     use crate::sites::testing::{html, http, json as reply, keywords, media, serve};
+     use serde_json::json;
+
++    #[test]
++    fn instagram_embed_requires_explicit_matching_first_party_post() {
++        let mut media = json!({"text_post_app_info": {
++            "linked_inline_media": {"code": "DgXmx5TTSkn"},
++            "link_preview_attachment": {"url": "https://www.instagram.com/p/DgXmx5TTSkn"}
++        }});
++        assert_eq!(
++            instagram_attachment(&media).unwrap().as_str(),
++            "ytdl:https://www.instagram.com/p/DgXmx5TTSkn/"
++        );
++        for url in [
++            "https://evil.test/p/DgXmx5TTSkn",
++            "https://www.instagram.com/p/OTHER",
++            "http://www.instagram.com/p/DgXmx5TTSkn",
++            "https://www.instagram.com/username/",
++        ] {
++            media["text_post_app_info"]["link_preview_attachment"]["url"] = url.into();
++            assert!(instagram_attachment(&media).is_none());
++        }
++    }
++
+     #[test]
+     fn matches_post_urls() {
+         assert_eq!(
+@@ -443,6 +532,61 @@ mod tests {
                   "image_versions2": {"candidates": [{"url": "https://cdn.example/poster.jpg"}]}}]}}})
      }
 
