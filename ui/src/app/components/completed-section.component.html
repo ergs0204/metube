@@ -190,7 +190,7 @@
               </div>
               <ul class="gallery-file-list">
                 @for (file of entry[1].gallery_files || []; track file.filename) {
-                  @if (!isImageFile(file.filename)) {
+                  @if (!isImageFile(file.filename) && !isVideoFile(file.filename)) {
                     <li>
                       <a [href]="buildChapterDownloadLink(entry[1], file.filename)" download>
                         <fa-icon [icon]="faDownload" class="me-2" />{{ getChapterFileName(file.filename) }}
